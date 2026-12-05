@@ -1,0 +1,15 @@
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+
+# Journaux et artefacts d'exécution
+storage/logs/*.log
+storage/logs/*.tmp
+*.log
+
+# Systèmes d'exploitation / éditeurs
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

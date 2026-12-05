@@ -10,6 +10,7 @@ final class UserModel
     private ?int $id = null;
     private string $username = '';
     private string $email = '';
+    private string $phone = '';
     private string $role = 'user';
     private string $status = 'active';
     private ?string $createdAt = null;
@@ -46,6 +47,17 @@ final class UserModel
     public function setEmail(string $email): void
     {
         $this->email = $email;
+    }
+
+    /** Numéro de téléphone utilisé par le canal SMS (peut être vide). */
+    public function getPhone(): string
+    {
+        return $this->phone;
+    }
+
+    public function setPhone(string $phone): void
+    {
+        $this->phone = $phone;
     }
 
     public function getRole(): string
@@ -85,6 +97,7 @@ final class UserModel
         $model->id        = isset($row['id']) ? (int)$row['id'] : null;
         $model->username  = (string)($row['username'] ?? '');
         $model->email     = (string)($row['email'] ?? '');
+        $model->phone     = (string)($row['phone'] ?? '');
         $model->role      = (string)($row['role'] ?? 'user');
         $model->status    = (string)($row['status'] ?? 'active');
         $model->createdAt = isset($row['created_at']) ? (string)$row['created_at'] : null;

@@ -12,6 +12,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/config/database.php';
 require_once dirname(__DIR__) . '/config/Security.php';
 require_once dirname(__DIR__) . '/controllers/MentalHealthController.php';
+require_once dirname(__DIR__) . '/services/NotificationService.php';
 
 /** @var array<string, callable> $GLOBALS['mh_tests'] */
 $GLOBALS['mh_tests'] = [];
@@ -68,16 +69,17 @@ function mh_with_transaction(callable $callback): void
     }
 }
 
-function mh_create_user(PDO $pdo, string $prefix = 'test'): int
+function mh_create_user(PDO $pdo, string $prefix = 'test', string $phone = '+21620009999'): int
 {
     $suffix = bin2hex(random_bytes(4));
     $stmt   = $pdo->prepare(
-        'INSERT INTO users (username, email, password, role, status)
-         VALUES (:username, :email, :password, \'user\', \'active\')'
+        'INSERT INTO users (username, email, phone, password, role, status)
+         VALUES (:username, :email, :phone, :password, \'user\', \'active\')'
     );
     $stmt->execute([
         ':username' => $prefix . '_' . $suffix,
         ':email'    => $prefix . '_' . $suffix . '@tests.local',
+        ':phone'    => $phone,
         ':password' => password_hash('Tests2026!', PASSWORD_DEFAULT),
     ]);
 

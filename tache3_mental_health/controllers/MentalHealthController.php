@@ -15,6 +15,7 @@ require_once __DIR__ . '/../config/Security.php';
 require_once __DIR__ . '/../models/UserModel.php';
 require_once __DIR__ . '/../models/MoodEntryModel.php';
 require_once __DIR__ . '/../models/ActivityExerciseModel.php';
+require_once __DIR__ . '/../services/NotificationService.php';
 
 final class MentalHealthController
 {
@@ -450,6 +451,31 @@ final class MentalHealthController
             ':note'           => $data['note'] === '' ? null : $data['note'],
         ]);
 
+        $moodId  = (int)Database::getConnexion()->lastInsertId();
+        $factors = [];
+        foreach ([
+            'factor_sleep'      => 'Sommeil',
+            'factor_work'       => 'Travail',
+            'factor_relations'  => 'Relations',
+            'factor_sport'      => 'Sport',
+            'factor_motivation' => 'Motivation',
+        ] as $field => $label) {
+            if ($data[$field] === 1) {
+                $factors[] = $label;
+            }
+        }
+        $description = $data['note'] !== '' ? $data['note'] : 'Aucune note.';
+        if ($factors !== []) {
+            $description .= ' Facteurs : ' . implode(', ', $factors) . '.';
+        }
+        NotificationService::onModelCreated('mood_entry', $moodId, $data['user_id'], [
+            'event'       => 'mood_created',
+            'title'       => 'Humeur ' . $data['mood_level'] . '/10',
+            'type'        => 'Journal d\'humeur',
+            'datetime'    => $data['entry_datetime'],
+            'description' => $description,
+        ]);
+
         self::succeed($view, 'L\'entrée d\'humeur a été enregistrée.');
     }
 
@@ -563,6 +589,14 @@ final class MentalHealthController
             ':title'    => $data['title'],
             ':type'     => $data['activity_type'],
             ':duration' => $data['duration'],
+        ]);
+
+        NotificationService::onModelCreated('exercise', (int)Database::getConnexion()->lastInsertId(), $data['user_id'], [
+            'event'       => 'exercise_created',
+            'title'       => $data['title'],
+            'type'        => self::ACTIVITY_TYPES[$data['activity_type']] ?? $data['activity_type'],
+            'datetime'    => date('Y-m-d H:i:s'),
+            'description' => $data['duration'] . ' minutes.',
         ]);
 
         self::succeed($view, 'L\'exercice d\'activité a été créé.');
