@@ -485,3 +485,20 @@ input[type="checkbox"], input[type="radio"] {
     .btn-row { gap: 8px; }
     .data-table th, .data-table td { padding: 8px; }
 }
+
+/* ---------- Recherche d'exercices ---------- */
+.search-form {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    gap: 14px;
+    align-items: end;
+}
+.search-form .field { margin: 0; }
+.search-form .search-actions { margin: 0; flex-wrap: nowrap; }
+.search-form input[type="search"] { width: 100%; }
+
+@media (max-width: 860px) {
+    .search-form { grid-template-columns: 1fr; }
+    .search-form .search-actions { flex-wrap: wrap; }
+    .search-form .btn { flex: 1 1 auto; }
+}

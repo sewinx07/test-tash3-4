@@ -16,6 +16,13 @@ $success   = $success ?? '';
 
 $typeLabels = MentalHealthController::activityTypes();
 
+$search     = trim((string)($search ?? ''));
+$typeFilter = (string)($typeFilter ?? '');
+if (!array_key_exists($typeFilter, $typeLabels)) {
+    $typeFilter = '';
+}
+$hasFilters = $search !== '' || $typeFilter !== '';
+
 $editId  = (int)($_GET['edit'] ?? ($old['id'] ?? 0));
 $editing = null;
 if ($editId > 0) {
@@ -162,10 +169,35 @@ ob_start();
     </div>
 </div>
 
+<div class="card search-card" style="margin-top:20px;">
+    <form class="search-form" method="get" action="index.php" role="search" aria-label="Rechercher dans mes exercices">
+        <input type="hidden" name="action" value="mh_front_exercises">
+        <div class="field">
+            <label for="exercise-search">Rechercher par titre</label>
+            <input type="search" id="exercise-search" name="q" maxlength="150" value="<?= h($search) ?>" placeholder="Ex. : marche, yoga…">
+        </div>
+        <div class="field">
+            <label for="exercise-type-filter">Type d'activité</label>
+            <select id="exercise-type-filter" name="type">
+                <option value="">Tous les types</option>
+                <?php foreach ($typeLabels as $value => $label): ?>
+                    <option value="<?= h($value) ?>" <?= $typeFilter === (string)$value ? 'selected' : '' ?>><?= h($label) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="btn-row search-actions">
+            <button type="submit" class="btn btn-primary">Rechercher</button>
+            <?php if ($hasFilters): ?>
+                <a class="btn btn-outline" href="index.php?action=mh_front_exercises">Réinitialiser</a>
+            <?php endif; ?>
+        </div>
+    </form>
+</div>
+
 <div class="card" style="margin-top:20px;">
     <div class="card-header">
         <h2>Mes exercices enregistrés</h2>
-        <span class="badge"><?= h(count($exercises)) ?> exercice(s)</span>
+        <span class="badge"><?= h(count($exercises)) ?> résultat(s)</span>
     </div>
     <div class="table-responsive">
         <table class="data-table">
@@ -174,7 +206,15 @@ ob_start();
             </thead>
             <tbody>
                 <?php if ($exercises === []): ?>
-                    <tr><td colspan="7" class="text-center muted">Aucun exercice enregistré. Utilisez le formulaire ci-dessus.</td></tr>
+                    <tr>
+                        <td colspan="7" class="text-center muted">
+                            <?php if ($hasFilters): ?>
+                                <strong>Aucun résultat</strong> pour cette recherche. Modifiez le titre ou le type d'activité.
+                            <?php else: ?>
+                                Aucun exercice enregistré. Utilisez le formulaire ci-dessus.
+                            <?php endif; ?>
+                        </td>
+                    </tr>
                 <?php else: ?>
                     <?php foreach ($exercises as $exercise): ?>
                         <tr>

@@ -177,17 +177,43 @@ final class MentalHealthController
         return $row === false ? null : MoodEntryModel::fromArray($row);
     }
 
-    /** @return array<int, ActivityExerciseModel> */
-    public static function myExercises(int $userId): array
+    /**
+     * Exercices de l'utilisateur connecté, avec recherche facultative.
+     *
+     * @param string $search       Fragment de titre (recherche partielle, insensible à la casse).
+     * @param string $activityType Clé d'un type de `ACTIVITY_TYPES` ; toute autre valeur est ignorée.
+     * @return array<int, ActivityExerciseModel>
+     */
+    public static function myExercises(int $userId, string $search = '', string $activityType = ''): array
     {
+        $search       = trim($search);
+        $activityType = trim($activityType);
+
+        // Le caractère « ! » sert d'échappement LIKE : les jokers saisis par
+        // l'utilisateur sont neutralisés, la requête reste entièrement paramétrée.
+        $search = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search);
+        $search = mb_substr($search, 0, 150);
+
+        $conditions = ['e.user_id = :uid'];
+        $params     = [':uid' => $userId];
+
+        if ($search !== '') {
+            $conditions[]      = "LOWER(e.title) LIKE LOWER(:search) ESCAPE '!'";
+            $params[':search'] = '%' . $search . '%';
+        }
+        if (array_key_exists($activityType, self::ACTIVITY_TYPES)) {
+            $conditions[]    = 'e.activity_type = :type';
+            $params[':type'] = $activityType;
+        }
+
         $stmt = Database::getConnexion()->prepare(
             'SELECT e.*, u.username AS user_name
              FROM activity_exercises e
              JOIN users u ON u.id = e.user_id
-             WHERE e.user_id = :uid
+             WHERE ' . implode(' AND ', $conditions) . '
              ORDER BY e.created_at DESC, e.id DESC'
         );
-        $stmt->execute([':uid' => $userId]);
+        $stmt->execute($params);
 
         $exercises = [];
         foreach ($stmt->fetchAll() as $row) {

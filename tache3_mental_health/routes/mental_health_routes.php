@@ -23,8 +23,10 @@ switch ($action) {
 
     case 'mh_front_exercises':
         Security::requireAuth();
-        $pageTitle = 'Mes exercices d\'activité — Hippocrates';
-        $exercises = MentalHealthController::myExercises(Security::currentUserId());
+        $pageTitle  = 'Mes exercices d\'activité — Hippocrates';
+        $search     = isset($_GET['q']) && is_string($_GET['q']) ? trim($_GET['q']) : '';
+        $typeFilter = isset($_GET['type']) && is_string($_GET['type']) ? trim($_GET['type']) : '';
+        $exercises  = MentalHealthController::myExercises(Security::currentUserId(), $search, $typeFilter);
         require __DIR__ . '/../views/mental_health/front_exercises.php';
         $routeHandled = true;
         break;
