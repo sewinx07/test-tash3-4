@@ -29,6 +29,17 @@ try {
         $stats['failed'],
         $last ?? '—'
     ));
+
+    if (mh_env_bool('REMINDER_PREALERT_ENABLED', false)) {
+        $pre = NotificationService::notifyUpcoming((int)mh_env('REMINDER_WINDOW_MINUTES', '15'), $limit);
+        fwrite(STDOUT, sprintf(
+            "Pré-alertes : %d élément(s), %d notifié(s), %d échec(s).\n",
+            $pre['scanned'],
+            $pre['notified'],
+            $pre['failed']
+        ));
+    }
+
     exit(0);
 } catch (Throwable $exception) {
     NotificationService::logError('scan-notifications : ' . $exception->getMessage());

@@ -31,6 +31,61 @@ switch ($action) {
         $routeHandled = true;
         break;
 
+    /* ---------------- Rappels in-app (JSON, utilisateur connecté) ---------------- */
+    case 'mh_reminders_due':
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        if (!Security::isAuthenticated()) {
+            http_response_code(401);
+            echo json_encode(['ok' => false, 'error' => 'unauthenticated'], JSON_UNESCAPED_UNICODE);
+            $routeHandled = true;
+            break;
+        }
+        echo json_encode([
+            'ok'             => true,
+            'generated_at'   => date(DateTimeInterface::ATOM),
+            'timezone'       => date_default_timezone_get(),
+            'window_minutes' => (int)mh_env('REMINDER_WINDOW_MINUTES', '15'),
+            'items'          => MentalHealthController::dueReminders(Security::currentUserId()),
+        ], JSON_UNESCAPED_UNICODE);
+        $routeHandled = true;
+        break;
+
+    case 'mh_reminder_state':
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['ok' => false, 'error' => 'method_not_allowed'], JSON_UNESCAPED_UNICODE);
+            $routeHandled = true;
+            break;
+        }
+        if (!Security::isAuthenticated()) {
+            http_response_code(401);
+            echo json_encode(['ok' => false, 'error' => 'unauthenticated'], JSON_UNESCAPED_UNICODE);
+            $routeHandled = true;
+            break;
+        }
+        if (!Security::verifyCsrfToken(isset($_POST['csrf_token']) ? (string)$_POST['csrf_token'] : null)) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'invalid_csrf'], JSON_UNESCAPED_UNICODE);
+            $routeHandled = true;
+            break;
+        }
+
+        $result = MentalHealthController::acknowledgeReminder(
+            Security::currentUserId(),
+            (int)($_POST['id'] ?? 0),
+            isset($_POST['action']) ? (string)$_POST['action'] : '',
+            (int)($_POST['minutes'] ?? 0)
+        );
+        if (!$result['ok']) {
+            http_response_code(($result['error'] ?? '') === 'not_found' ? 404 : 422);
+        }
+        echo json_encode($result, JSON_UNESCAPED_UNICODE);
+        $routeHandled = true;
+        break;
+
     case 'mh_mood_create':
         MentalHealthController::createMood(false);
         $routeHandled = true;

@@ -86,17 +86,18 @@ function mh_create_user(PDO $pdo, string $prefix = 'test', string $phone = '+216
     return (int)$pdo->lastInsertId();
 }
 
-function mh_insert_exercise(PDO $pdo, int $userId, string $title, string $type, int $duration = 30): int
+function mh_insert_exercise(PDO $pdo, int $userId, string $title, string $type, int $duration = 30, ?string $scheduledAt = null): int
 {
     $stmt = $pdo->prepare(
-        'INSERT INTO activity_exercises (user_id, title, activity_type, duration)
-         VALUES (:uid, :title, :type, :duration)'
+        'INSERT INTO activity_exercises (user_id, title, activity_type, duration, scheduled_at)
+         VALUES (:uid, :title, :type, :duration, :scheduled_at)'
     );
     $stmt->execute([
-        ':uid'      => $userId,
-        ':title'    => $title,
-        ':type'     => $type,
-        ':duration' => $duration,
+        ':uid'          => $userId,
+        ':title'        => $title,
+        ':type'         => $type,
+        ':duration'     => $duration,
+        ':scheduled_at' => $scheduledAt,
     ]);
 
     return (int)$pdo->lastInsertId();

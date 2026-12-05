@@ -71,3 +71,10 @@ function mh_env_list(string $key): array
 
     return array_values(array_filter(array_map('trim', explode(',', $value)), static fn (string $item): bool => $item !== ''));
 }
+
+// Fuseau horaire applicatif : sert au calcul des rappels et à l'affichage
+// des dates côté client. La base et PHP doivent idéalement partager ce fuseau.
+$mhTimezone = mh_env('APP_TIMEZONE', 'Africa/Tunis');
+if (is_string($mhTimezone) && in_array($mhTimezone, DateTimeZone::listIdentifiers(), true)) {
+    date_default_timezone_set($mhTimezone);
+}

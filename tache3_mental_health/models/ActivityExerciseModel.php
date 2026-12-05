@@ -13,6 +13,7 @@ final class ActivityExerciseModel
     private string $title = '';
     private string $activityType = 'other';
     private int $duration = 0;
+    private ?string $scheduledAt = null;
     private ?string $createdAt = null;
 
     public function __construct()
@@ -79,6 +80,17 @@ final class ActivityExerciseModel
         $this->duration = $duration;
     }
 
+    /** Date/heure planifiée (Y-m-d H:i:s) ou null si aucun rappel. */
+    public function getScheduledAt(): ?string
+    {
+        return $this->scheduledAt;
+    }
+
+    public function setScheduledAt(?string $scheduledAt): void
+    {
+        $this->scheduledAt = $scheduledAt;
+    }
+
     public function getCreatedAt(): ?string
     {
         return $this->createdAt;
@@ -99,6 +111,7 @@ final class ActivityExerciseModel
         $model->title        = (string)($row['title'] ?? '');
         $model->activityType = (string)($row['activity_type'] ?? 'other');
         $model->duration     = (int)($row['duration'] ?? 0);
+        $model->scheduledAt  = isset($row['scheduled_at']) && $row['scheduled_at'] !== '' ? (string)$row['scheduled_at'] : null;
         $model->createdAt    = isset($row['created_at']) ? (string)$row['created_at'] : null;
         return $model;
     }

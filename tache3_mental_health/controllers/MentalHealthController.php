@@ -341,7 +341,7 @@ final class MentalHealthController
 
     /**
      * @param array<string, mixed> $post
-     * @return array{errors:array<int,string>, user_id:int, title:string, activity_type:string, duration:int}
+     * @return array{errors:array<int,string>, user_id:int, title:string, activity_type:string, duration:int, scheduled_at:?string}
      */
     private static function validateExerciseInput(array $post, bool $isAdmin, int $sessionUserId): array
     {
@@ -354,9 +354,11 @@ final class MentalHealthController
             }
         }
 
-        $title       = trim((string)($post['title'] ?? ''));
-        $type        = trim((string)($post['activity_type'] ?? ''));
-        $durationRaw = trim((string)($post['duration'] ?? ''));
+        $title        = trim((string)($post['title'] ?? ''));
+        $type         = trim((string)($post['activity_type'] ?? ''));
+        $durationRaw  = trim((string)($post['duration'] ?? ''));
+        $scheduledRaw = trim((string)($post['scheduled_at'] ?? ''));
+        $scheduledAt  = null;
 
         $titleLength = mb_strlen($title);
         if ($titleLength < 3 || $titleLength > 150) {
@@ -368,6 +370,14 @@ final class MentalHealthController
         if (!ctype_digit($durationRaw) || (int)$durationRaw < 1 || (int)$durationRaw > 600) {
             $errors[] = 'La durée doit être un nombre entier positif compris entre 1 et 600 minutes.';
         }
+        if ($scheduledRaw !== '') {
+            $scheduledDate = self::parseDateTime($scheduledRaw);
+            if ($scheduledDate === null) {
+                $errors[] = 'La date/heure planifiée est invalide.';
+            } else {
+                $scheduledAt = $scheduledDate->format('Y-m-d H:i:s');
+            }
+        }
 
         return [
             'errors'        => $errors,
@@ -375,6 +385,7 @@ final class MentalHealthController
             'title'         => $title,
             'activity_type' => $type,
             'duration'      => ctype_digit($durationRaw) ? (int)$durationRaw : 0,
+            'scheduled_at'  => $scheduledAt,
         ];
     }
 
@@ -385,6 +396,7 @@ final class MentalHealthController
             'title'         => trim((string)($post['title'] ?? '')),
             'activity_type' => trim((string)($post['activity_type'] ?? '')),
             'duration'      => trim((string)($post['duration'] ?? '')),
+            'scheduled_at'  => trim((string)($post['scheduled_at'] ?? '')),
         ];
         if ($isAdmin) {
             $old['user_id'] = trim((string)($post['user_id'] ?? ''));
@@ -581,21 +593,22 @@ final class MentalHealthController
         }
 
         $stmt = Database::getConnexion()->prepare(
-            'INSERT INTO activity_exercises (user_id, title, activity_type, duration)
-             VALUES (:uid, :title, :type, :duration)'
+            'INSERT INTO activity_exercises (user_id, title, activity_type, duration, scheduled_at)
+             VALUES (:uid, :title, :type, :duration, :scheduled_at)'
         );
         $stmt->execute([
-            ':uid'      => $data['user_id'],
-            ':title'    => $data['title'],
-            ':type'     => $data['activity_type'],
-            ':duration' => $data['duration'],
+            ':uid'          => $data['user_id'],
+            ':title'        => $data['title'],
+            ':type'         => $data['activity_type'],
+            ':duration'     => $data['duration'],
+            ':scheduled_at' => $data['scheduled_at'],
         ]);
 
         NotificationService::onModelCreated('exercise', (int)Database::getConnexion()->lastInsertId(), $data['user_id'], [
             'event'       => 'exercise_created',
             'title'       => $data['title'],
             'type'        => self::ACTIVITY_TYPES[$data['activity_type']] ?? $data['activity_type'],
-            'datetime'    => date('Y-m-d H:i:s'),
+            'datetime'    => $data['scheduled_at'] ?? date('Y-m-d H:i:s'),
             'description' => $data['duration'] . ' minutes.',
         ]);
 
@@ -624,14 +637,16 @@ final class MentalHealthController
         }
 
         $sql = 'UPDATE activity_exercises
-                SET user_id = :uid, title = :title, activity_type = :type, duration = :duration
+                SET user_id = :uid, title = :title, activity_type = :type,
+                    duration = :duration, scheduled_at = :scheduled_at
                 WHERE id = :id';
         $params = [
-            ':uid'      => $data['user_id'],
-            ':title'    => $data['title'],
-            ':type'     => $data['activity_type'],
-            ':duration' => $data['duration'],
-            ':id'       => $id,
+            ':uid'          => $data['user_id'],
+            ':title'        => $data['title'],
+            ':type'         => $data['activity_type'],
+            ':duration'     => $data['duration'],
+            ':scheduled_at' => $data['scheduled_at'],
+            ':id'           => $id,
         ];
         if (!$isAdmin) {
             $sql .= ' AND user_id = :owner';
@@ -640,6 +655,14 @@ final class MentalHealthController
 
         $stmt = Database::getConnexion()->prepare($sql);
         $stmt->execute($params);
+
+        // Toute modification du planning réinitialise « Vu » / « Rappeler plus tard ».
+        if ($entry->getScheduledAt() !== $data['scheduled_at']) {
+            $reset = Database::getConnexion()->prepare(
+                "DELETE FROM reminder_states WHERE item_type = 'exercise' AND item_id = :id"
+            );
+            $reset->execute([':id' => $id]);
+        }
 
         self::succeed($view, 'L\'exercice d\'activité a été mis à jour.');
     }
@@ -668,12 +691,143 @@ final class MentalHealthController
             self::failWith($view, ['Exercice introuvable.']);
         }
 
+        $reset = Database::getConnexion()->prepare(
+            "DELETE FROM reminder_states WHERE item_type = 'exercise' AND item_id = :id"
+        );
+        $reset->execute([':id' => $id]);
+
         self::succeed($view, 'L\'exercice d\'activité a été supprimé.');
+    }
+
+    /* ================================================================
+       Rappels in-app des actions planifiées
+       ================================================================ */
+
+    /**
+     * Éléments planifiés de l'utilisateur courant entrant dans la fenêtre
+     * de rappel (15 minutes par défaut) ou déjà en retard.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function dueReminders(int $userId, ?int $windowMinutes = null): array
+    {
+        $window = $windowMinutes ?? (int)mh_env('REMINDER_WINDOW_MINUTES', '15');
+        $window = max(1, min(120, $window));
+        $tz     = self::appTimezone();
+        $now    = new DateTimeImmutable('now', $tz);
+        $nowSql = $now->format('Y-m-d H:i:s');
+        $endSql = $now->modify('+' . $window . ' minutes')->format('Y-m-d H:i:s');
+
+        $stmt = Database::getConnexion()->prepare(
+            "SELECT e.id, e.title, e.activity_type, e.duration, e.scheduled_at, rs.snoozed_until
+             FROM activity_exercises e
+             LEFT JOIN reminder_states rs
+                ON rs.item_type = 'exercise' AND rs.item_id = e.id AND rs.user_id = e.user_id
+             WHERE e.user_id = :uid
+               AND e.scheduled_at IS NOT NULL
+               AND e.scheduled_at <= :window_end
+               AND rs.dismissed_at IS NULL
+               AND (rs.snoozed_until IS NULL OR rs.snoozed_until <= :now)
+             ORDER BY e.scheduled_at ASC, e.id ASC
+             LIMIT 50"
+        );
+        $stmt->execute([
+            ':uid'        => $userId,
+            ':window_end' => $endSql,
+            ':now'        => $nowSql,
+        ]);
+
+        $items = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $scheduled = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string)$row['scheduled_at'], $tz);
+            if (!$scheduled instanceof DateTimeImmutable) {
+                continue;
+            }
+
+            $type    = (string)$row['activity_type'];
+            $items[] = [
+                'id'            => (int)$row['id'],
+                'title'         => (string)$row['title'],
+                'activity_type' => $type,
+                'type_label'    => self::ACTIVITY_TYPES[$type] ?? $type,
+                'datetime'      => $scheduled->format('d/m/Y à H:i'),
+                'datetime_iso'  => $scheduled->format(DateTimeInterface::ATOM),
+                'description'   => (int)$row['duration'] . ' minutes',
+                'overdue'       => (string)$row['scheduled_at'] < $nowSql,
+                'url'           => 'index.php?action=mh_front_exercises&edit=' . (int)$row['id'],
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * Mémorise « Vu » ou « Rappeler plus tard » pour l'utilisateur courant.
+     *
+     * @return array{ok:bool, action?:string, error?:string, message?:string, snoozed_until?:?string, snoozed_until_iso?:?string}
+     */
+    public static function acknowledgeReminder(int $userId, int $itemId, string $action, int $minutes = 0): array
+    {
+        $action = strtolower(trim($action));
+        if ($itemId <= 0) {
+            return ['ok' => false, 'error' => 'invalid_item', 'message' => 'Identifiant invalide.'];
+        }
+        if (!in_array($action, ['dismiss', 'snooze'], true)) {
+            return ['ok' => false, 'error' => 'invalid_action', 'message' => 'Action inconnue.'];
+        }
+        if ($action === 'snooze' && !in_array($minutes, [5, 10, 30], true)) {
+            return ['ok' => false, 'error' => 'invalid_minutes', 'message' => 'Délai de rappel invalide.'];
+        }
+
+        $pdo  = Database::getConnexion();
+        $stmt = $pdo->prepare('SELECT id FROM activity_exercises WHERE id = :id AND user_id = :uid LIMIT 1');
+        $stmt->execute([':id' => $itemId, ':uid' => $userId]);
+        if ($stmt->fetchColumn() === false) {
+            return ['ok' => false, 'error' => 'not_found', 'message' => 'Élément introuvable.'];
+        }
+
+        $tz       = self::appTimezone();
+        $now      = new DateTimeImmutable('now', $tz);
+        $nowSql   = $now->format('Y-m-d H:i:s');
+        $snooze   = $action === 'snooze' ? $now->modify('+' . $minutes . ' minutes') : null;
+        $snoozeSql = $snooze?->format('Y-m-d H:i:s');
+
+        $upsert = $pdo->prepare(
+            "INSERT INTO reminder_states (user_id, item_type, item_id, dismissed_at, snoozed_until)
+             VALUES (:uid, 'exercise', :item_id, :dismissed_at, :snoozed_until)
+             ON DUPLICATE KEY UPDATE
+                dismissed_at = VALUES(dismissed_at),
+                snoozed_until = VALUES(snoozed_until),
+                updated_at = NOW()"
+        );
+        $upsert->execute([
+            ':uid'           => $userId,
+            ':item_id'       => $itemId,
+            ':dismissed_at'  => $action === 'dismiss' ? $nowSql : null,
+            ':snoozed_until' => $snoozeSql,
+        ]);
+
+        return [
+            'ok'                => true,
+            'action'            => $action,
+            'snoozed_until'     => $snoozeSql,
+            'snoozed_until_iso' => $snooze?->format(DateTimeInterface::ATOM),
+        ];
     }
 
     /* ================================================================
        Petits helpers partagés avec les vues
        ================================================================ */
+
+    private static function appTimezone(): DateTimeZone
+    {
+        $name = (string)mh_env('APP_TIMEZONE', 'Africa/Tunis');
+        try {
+            return new DateTimeZone($name);
+        } catch (Throwable) {
+            return new DateTimeZone('UTC');
+        }
+    }
 
     public static function toLocalInput(string $sqlDateTime): string
     {

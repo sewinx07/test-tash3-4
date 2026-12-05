@@ -14,6 +14,7 @@ USE mental_health_db;
 -- Réinstallation propre (base dédiée à cette application uniquement).
 DROP TABLE IF EXISTS activity_exercises;
 DROP TABLE IF EXISTS mood_entries;
+DROP TABLE IF EXISTS reminder_states;
 DROP TABLE IF EXISTS notifications;
 DROP TABLE IF EXISTS notification_scan_runs;
 DROP TABLE IF EXISTS users;
@@ -78,10 +79,12 @@ CREATE TABLE activity_exercises (
     activity_type ENUM('walking', 'running', 'swimming', 'cycling', 'yoga', 'strength', 'other')
                   NOT NULL DEFAULT 'other',
     duration      INT NOT NULL,
+    scheduled_at  DATETIME NULL,
     created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     notified_at   DATETIME NULL,
     KEY idx_exercise_user (user_id),
     KEY idx_exercise_type (activity_type),
+    KEY idx_exercise_scheduled (scheduled_at),
     KEY idx_exercise_notified (notified_at),
     CONSTRAINT fk_exercise_user FOREIGN KEY (user_id)
         REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -125,6 +128,26 @@ CREATE TABLE notification_scan_runs (
     failed      INT NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------
+-- 05 — ÉTAT DES RAPPELS PAR UTILISATEUR
+-- « Vu » (dismissed_at) et « Rappeler plus tard » (snoozed_until) sont
+-- mémorisés séparément pour chaque utilisateur et chaque élément.
+-- ---------------------------------------------------------------------
+CREATE TABLE reminder_states (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    user_id       INT NOT NULL,
+    item_type     ENUM('exercise') NOT NULL DEFAULT 'exercise',
+    item_id       INT NOT NULL,
+    dismissed_at  DATETIME NULL,
+    snoozed_until DATETIME NULL,
+    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_reminder_state (user_id, item_type, item_id),
+    KEY idx_reminder_snoozed (snoozed_until),
+    CONSTRAINT fk_reminder_user FOREIGN KEY (user_id)
+        REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- =====================================================================
 -- DONNÉES DE DÉMONSTRATION
 -- =====================================================================
@@ -143,9 +166,9 @@ VALUES
 (3, TIMESTAMP(DATE_SUB(CURDATE(), INTERVAL 1 DAY), '19:15:00'), 7, 1, 1, 0, 0, 0, 'Sommeil correct, pression professionnelle.', NOW()),
 (4, TIMESTAMP(DATE_SUB(CURDATE(), INTERVAL 3 DAY), '08:00:00'), 9, 0, 0, 0, 1, 1, 'Natation matinale très motivante.', NOW());
 
-INSERT INTO activity_exercises (user_id, title, activity_type, duration, notified_at) VALUES
-(2, 'Marche au parc',      'walking',  45, NOW()),
-(2, 'Yoga du soir',        'yoga',     30, NOW()),
-(3, 'Course matinale',     'running',  30, NOW()),
-(4, 'Natation détente',    'swimming', 60, NOW()),
-(2, 'Renforcement doux',   'strength', 25, NOW());
+INSERT INTO activity_exercises (user_id, title, activity_type, duration, notified_at, scheduled_at) VALUES
+(2, 'Marche au parc',      'walking',  45, NOW(), DATE_ADD(NOW(), INTERVAL 10 MINUTE)),
+(2, 'Yoga du soir',        'yoga',     30, NOW(), DATE_SUB(NOW(), INTERVAL 30 MINUTE)),
+(3, 'Course matinale',     'running',  30, NOW(), DATE_ADD(NOW(), INTERVAL 45 MINUTE)),
+(4, 'Natation détente',    'swimming', 60, NOW(), DATE_ADD(NOW(), INTERVAL 1 DAY)),
+(2, 'Renforcement doux',   'strength', 25, NOW(), NULL);

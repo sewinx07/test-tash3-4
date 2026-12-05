@@ -39,6 +39,9 @@ $formAction = $isEditing ? 'mh_exercise_update' : 'mh_exercise_create';
 $titleValue    = $old['title'] ?? ($editing !== null ? $editing->getTitle() : '');
 $typeValue     = $old['activity_type'] ?? ($editing !== null ? $editing->getActivityType() : 'walking');
 $durationValue = $old['duration'] ?? ($editing !== null ? (string)$editing->getDuration() : '30');
+$scheduledValue = $old['scheduled_at'] ?? ($editing !== null && $editing->getScheduledAt() !== null
+    ? str_replace(' ', 'T', substr($editing->getScheduledAt(), 0, 16))
+    : '');
 
 $totalDuration = 0;
 $typeTotals    = array_fill_keys(array_keys($typeLabels), 0);
@@ -143,6 +146,12 @@ ob_start();
                         <span class="field-error" id="exercise-duration-error"></span>
                     </div>
                 </div>
+                <div class="field">
+                    <label for="scheduled_at">Date/heure planifiée <span class="muted">(facultatif)</span></label>
+                    <input type="datetime-local" id="scheduled_at" name="scheduled_at" value="<?= h($scheduledValue) ?>">
+                    <span class="hint">Un rappel s'affichera 15 minutes avant, puis restera visible si l'échéance est dépassée.</span>
+                    <span class="field-error" id="exercise-scheduled-error"></span>
+                </div>
                 <div class="btn-row">
                     <button type="submit" class="btn btn-primary"><?= $isEditing ? 'Enregistrer les modifications' : 'Ajouter l\'exercice' ?></button>
                     <?php if ($isEditing): ?>
@@ -202,12 +211,12 @@ ob_start();
     <div class="table-responsive">
         <table class="data-table">
             <thead>
-                <tr><th>ID</th><th>Utilisateur</th><th>Titre</th><th>Type</th><th>Durée</th><th>Créé le</th><th>Actions</th></tr>
+                <tr><th>ID</th><th>Utilisateur</th><th>Titre</th><th>Type</th><th>Durée</th><th>Planifié le</th><th>Créé le</th><th>Actions</th></tr>
             </thead>
             <tbody>
                 <?php if ($exercises === []): ?>
                     <tr>
-                        <td colspan="7" class="text-center muted">
+                        <td colspan="8" class="text-center muted">
                             <?php if ($hasFilters): ?>
                                 <strong>Aucun résultat</strong> pour cette recherche. Modifiez le titre ou le type d'activité.
                             <?php else: ?>
@@ -223,6 +232,7 @@ ob_start();
                             <td><?= h($exercise->getTitle()) ?></td>
                             <td><span class="badge"><?= h($typeLabels[$exercise->getActivityType()] ?? $exercise->getActivityType()) ?></span></td>
                             <td><?= h($exercise->getDuration()) ?> min</td>
+                            <td><?= h($exercise->getScheduledAt() !== null ? str_replace('T', ' ', $exercise->getScheduledAt()) : '—') ?></td>
                             <td><?= h($exercise->getCreatedAt() ?? '—') ?></td>
                             <td>
                                 <div class="actions">
@@ -257,10 +267,12 @@ ob_start();
             var title    = form.elements['title'].value.trim();
             var type     = form.elements['activity_type'].value;
             var duration = form.elements['duration'].value.trim();
+            var scheduled = form.elements['scheduled_at'] ? form.elements['scheduled_at'].value.trim() : '';
             var allowed  = <?= json_encode(array_keys($typeLabels), JSON_UNESCAPED_UNICODE) ?>;
             setError('exercise-title-error', title.length < 3 || title.length > 150 ? 'Le titre doit contenir entre 3 et 150 caractères.' : '');
             setError('exercise-type-error', allowed.indexOf(type) === -1 ? 'Choisissez un type valide.' : '');
             setError('exercise-duration-error', !/^\d+$/.test(duration) || Number(duration) < 1 || Number(duration) > 600 ? 'La durée doit être un entier entre 1 et 600 minutes.' : '');
+            setError('exercise-scheduled-error', scheduled !== '' && Number.isNaN(new Date(scheduled).getTime()) ? 'La date/heure planifiée est invalide.' : '');
             if (!ok) event.preventDefault();
         });
     })();

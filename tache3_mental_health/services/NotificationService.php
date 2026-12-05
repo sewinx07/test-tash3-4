@@ -32,6 +32,10 @@ final class NotificationService
             'title'  => 'Exercice d\'activité',
             'action' => 'Nouvel exercice d\'activité',
         ],
+        'exercise_reminder' => [
+            'title'  => 'Rappel d\'exercice',
+            'action' => 'Rappel d\'exercice planifié',
+        ],
     ];
 
     /** @var array<string, NotificationChannelInterface>|null */
@@ -224,6 +228,13 @@ final class NotificationService
 
         $stats = ['scanned' => 0, 'notified' => 0, 'failed' => 0, 'run_id' => $runId];
 
+        if (self::channels() === []) {
+            // Aucun canal actif : ne pas compter les éléments comme des échecs,
+            // ils seront traités au prochain scan une fois un canal configuré.
+            self::finishScan($pdo, $runId, $stats);
+            return $stats;
+        }
+
         $moods = $pdo->prepare(
             'SELECT id, user_id, entry_datetime, mood_level, note
              FROM mood_entries
@@ -279,6 +290,60 @@ final class NotificationService
         $value = $stmt->fetchColumn();
 
         return $value === false ? null : (string)$value;
+    }
+
+    /**
+     * Pré-alerte facultative par e-mail/SMS pour les actions planifiées
+     * arrivant à échéance. Un seul envoi réussi par exercice est conservé.
+     *
+     * @return array{scanned:int, notified:int, failed:int}
+     */
+    public static function notifyUpcoming(int $windowMinutes = 15, int $limit = 100): array
+    {
+        $window = max(1, min(120, $windowMinutes));
+        $limit  = max(1, min(500, $limit));
+        $stats  = ['scanned' => 0, 'notified' => 0, 'failed' => 0];
+
+        if (self::channels() === []) {
+            return $stats;
+        }
+
+        $tz     = self::timezone();
+        $now    = new DateTimeImmutable('now', $tz);
+        $nowSql = $now->format('Y-m-d H:i:s');
+        $endSql = $now->modify('+' . $window . ' minutes')->format('Y-m-d H:i:s');
+
+        $stmt = Database::getConnexion()->prepare(
+            "SELECT e.id, e.user_id, e.title, e.activity_type, e.duration, e.scheduled_at
+             FROM activity_exercises e
+             LEFT JOIN reminder_states rs
+                ON rs.item_type = 'exercise' AND rs.item_id = e.id AND rs.user_id = e.user_id
+             WHERE e.scheduled_at IS NOT NULL
+               AND e.scheduled_at <= :window_end
+               AND rs.dismissed_at IS NULL
+               AND (rs.snoozed_until IS NULL OR rs.snoozed_until <= :now)
+               AND NOT EXISTS (
+                    SELECT 1 FROM notifications n
+                    WHERE n.entity_type = 'exercise_reminder' AND n.entity_id = e.id AND n.status = 'sent'
+               )
+             ORDER BY e.scheduled_at ASC
+             LIMIT " . $limit
+        );
+        $stmt->execute([':window_end' => $endSql, ':now' => $nowSql]);
+
+        foreach ($stmt->fetchAll() as $row) {
+            $stats['scanned']++;
+            $result = self::onModelCreated('exercise_reminder', (int)$row['id'], (int)$row['user_id'], [
+                'event'       => 'exercise_reminder',
+                'title'       => (string)$row['title'],
+                'type'        => self::activityLabel((string)$row['activity_type']),
+                'datetime'    => (string)$row['scheduled_at'],
+                'description' => (int)$row['duration'] . ' minutes.',
+            ]);
+            $stats[$result['failed'] === 0 && $result['sent'] > 0 ? 'notified' : 'failed']++;
+        }
+
+        return $stats;
     }
 
     /* ================================================================
@@ -380,6 +445,15 @@ final class NotificationService
         ];
 
         return $labels[$type] ?? $type;
+    }
+
+    private static function timezone(): DateTimeZone
+    {
+        try {
+            return new DateTimeZone((string)mh_env('APP_TIMEZONE', 'Africa/Tunis'));
+        } catch (Throwable) {
+            return new DateTimeZone('UTC');
+        }
     }
 
     /** @return array{id:int, status:string}|null */
