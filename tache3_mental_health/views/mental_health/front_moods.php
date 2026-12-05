@@ -308,4 +308,4 @@ ob_start();
 
 <?php
 $content = ob_get_clean();
-require dirname(__DIR__) . '/layouts/layout.php';
+require dirname(__DIR__) . '/layouts/layout_user.php';

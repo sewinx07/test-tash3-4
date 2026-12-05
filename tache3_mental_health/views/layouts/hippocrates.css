@@ -45,6 +45,23 @@ body {
 body.front { background: var(--white); }
 body.pro { background: #eef3f7; }
 body.admin { background: #eef1f5; }
+body.user { background: #eef1f5; }
+
+/* Front Office utilisateur : même barre latérale que le Back Office. */
+.dashboard > .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    overflow-y: auto;
+}
+@media (max-width: 860px) {
+    .dashboard > .sidebar {
+        position: static;
+        height: auto;
+        overflow-y: visible;
+    }
+}
 
 h1, h2, h3, h4, h5, h6 {
     font-family: var(--heading-font);
